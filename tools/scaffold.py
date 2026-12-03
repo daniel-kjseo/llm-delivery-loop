@@ -1,477 +1,461 @@
 #!/usr/bin/env python3
-"""LDL reference scaffolder (stdlib only).
+"""LDL v1.0 scaffolder (stdlib only).
 
-  scaffold.py init [path] [--migrate-v060] create or explicitly upgrade the workspace
-  scaffold.py new <name> [--date D] [--root path]   create one project skeleton
+  scaffold.py init WORKSPACE                     create an LDL v1.0 workspace
+  scaffold.py new NAME --root WORKSPACE [--date YYYY-MM-DD]
+                                                 create one project skeleton
 
-Rename folders or files here, in the script — never per project.
-Rewrites in other languages are fine as long as `lint.py --selftest` still passes.
+Exit 0 = created, 1 = refused. init never overwrites a file and offers no
+migration: a workspace marked below 1.0.0, or a non-empty folder without a
+marker, is refused (W7) and stays on the v0.7.0 tag. new refuses a bad name or
+date and an existing project (W3).
+
+Change folder or file names here, never per project.
 """
+import sys
+
+sys.dont_write_bytecode = True
+
 import argparse
 import datetime
 import os
 import re
 import shutil
-import sys
 
-LATEST_VERSION = "0.7.0"
-PROFILES = {"startup-reversible", "gated-high-risk", "pre-engineering-decision", "portfolio-competition"}
-WS_DIRS = ["raw", "wiki", "templates", "logs", "tools", "projects", "owner"]
+from workflow import LEGACY, SENTINEL, VERSION, guarded, read_text, version_problem
 
-WS_FILES = {
-    ".ldl-version": LATEST_VERSION + "\n",
-    "CLAUDE.md": "# Workspace constitution\n\n> Engraved at install step 3: identity in one sentence / principles / how we work / permissions and limits / scope constraints / center. Written in the user's own words — not copied from the LDL document.\n",
-    "RULES.md": "# RULES — prevention rules (the ratchet)\n\n> One rule per lesson, each with its origin. Every task reads this before starting.\n",
-    "index.md": "# index — link-closed catalog\n\n> Edit, never append. Every managed document is reachable from here.\n\n## Protocol\n- [Workspace constitution](CLAUDE.md)\n- [RULES.md](RULES.md)\n- [Shared project protocol](projects/CLAUDE.md)\n- [Verifier brief](templates/verifier-brief.md)\n- [Quantitative model](templates/quantitative-model.md)\n- [Evidence ledger grammar](templates/evidence-ledger.md)\n- [Typed Gate decision](templates/gate-decision.json)\n- [Lean phase packet](templates/phase-packet.json)\n- [MVP evidence manifest](templates/mvp-evidence.json)\n- [Release evidence manifest](templates/release-evidence.json)\n- [Experiment evidence manifest](templates/experiment-evidence.json)\n- [Evaluation environment](templates/evaluation-environment.json)\n- [Problem portfolio](templates/problem-portfolio.json)\n- [Preflight manifest](templates/preflight-manifest.json)\n- [Capability proof](templates/capability-proof.json)\n- [Judge score](templates/judge-score.json)\n- [Submission manifest](templates/submission-manifest.json)\n- [Approved job](templates/approved-job.json)\n- [Expected output manifest](templates/expected-output.json)\n- [Frozen evaluator contract](templates/evaluator-contract.json)\n- [Measurement record](templates/measurement.json)\n- [Status relay](templates/status-relay.md)\n- [Roles and review depth](templates/roles.md)\n- [Owner inbox](owner/inbox.md)\n- [Owner outbox](owner/outbox.md)\n- [Outer-loop log](logs/log.md)\n\n## Projects\n\n## Wiki\n\n## Held problems\n",
-    "logs/log.md": "# Outer-loop log (append-only)\n",
-    "projects/CLAUDE.md": "# Shared project protocol\n\n> Engraved at install step 3: Phase 0-6 gates, naming, document and log standards. Read the active project's contract (00_CONTRACT.md) before starting any work.\n",
-    "templates/verifier-brief.md": "# Read-only verifier brief\n\n- Read the contract and primary evidence before the maker verdict.\n- Target access: read-only. Run mutating tools only on a clone or scratch workspace.\n- Record target tree diff before/after; target mutation must be 0 files.\n- Report Harness / Product / Execution readiness / Method conformance separately.\n",
-    "templates/quantitative-model.md": "# Quantitative model\n\n- Baseline window:\n- Baseline unit:\n- Candidate window:\n- Candidate unit:\n- Assumptions:\n- Formula/reproducer:\n- Reconciliation:\n\nUse scenarios for conditional outcomes. A confirmation or request is not a successful outcome.\n",
-    "templates/evidence-ledger.md": "# Evidence ledger grammar\n\n`Evidence level` = confidence: `[hypothesis] | [measured] | [proven]`.\n`Claim lifecycle` = state over time: `ACTIVE | DISPUTED | SUPERSEDED`.\n`Evidence domain` = what the evidence can establish: `SUPPLY | DEMAND | BEHAVIOR | CAUSAL | LEGAL | OPERATIONAL`.\n\n```markdown\n| Claim ID | Evidence level | Evidence domain | Claim | Source artifact | Captured at | Scope/window | Transform/reproducer | Claim lifecycle |\n|---|---|---|---|---|---|---|---|---|\n| C-01 | [measured] | SUPPLY | one observed fact | [capture](raw/capture.md) | 2026-01-01 | one crawl | direct capture | ACTIVE |\n```\n",
-    "templates/gate-decision.json": "{\n  \"schema\": \"ldl-gate-decision-v1\",\n  \"gate\": \"G1\",\n  \"contract_version\": \"v1\",\n  \"verdict\": \"PASS\",\n  \"approval_mode\": \"human\",\n  \"approver\": \"owner-name\",\n  \"decided_at\": \"YYYY-MM-DDTHH:MM:SSZ\",\n  \"reason\": \"decision in the language of the criteria\",\n  \"evidence\": [{\"path\": \"00_CONTRACT.md\", \"sha256\": \"\"}]\n}\n",
-    "templates/phase-packet.json": "{\n  \"schema\": \"ldl-phase-packet-v1\",\n  \"phase\": \"P5\",\n  \"task\": \"one bounded increment\",\n  \"summary\": \"path+hash handles only; no verbatim reports\",\n  \"requirements\": [],\n  \"commands\": [],\n  \"blockers\": [],\n  \"artifacts\": []\n}\n",
-    "templates/mvp-evidence.json": "{\n  \"schema\": \"ldl-mvp-evidence-v1\",\n  \"maker\": \"maker-agent\",\n  \"increment\": \"MVP-1\",\n  \"user_journey\": \"one real end-to-end user journey\",\n  \"deterministic\": {\"status\": \"NOT_RUN\", \"command\": \"\", \"checks\": 0, \"artifact\": {\"path\": \"05_engineering/evidence/deterministic/tests.txt\", \"sha256\": \"\"}},\n  \"rendered\": {\"status\": \"NOT_RUN\", \"instrument\": \"\", \"cases\": 0, \"console_errors\": 0, \"artifact\": {\"path\": \"05_engineering/evidence/rendered/render.txt\", \"sha256\": \"\"}},\n  \"independent\": {\"status\": \"NOT_RUN\", \"verifier\": \"\", \"target_mutation\": 0, \"artifact\": {\"path\": \"05_engineering/evidence/independent/report.txt\", \"sha256\": \"\"}}\n}\n",
-    "templates/release-evidence.json": "{\n  \"schema\": \"ldl-release-evidence-v1\",\n  \"release\": \"RELEASE-1\",\n  \"increment\": \"MVP-1\",\n  \"live_url\": \"https://example.com\",\n  \"released_at\": \"YYYY-MM-DDTHH:MM:SSZ\",\n  \"smoke\": {\"status\": \"NOT_RUN\", \"cases\": 0, \"console_errors\": 0, \"artifact\": {\"path\": \"05_engineering/evidence/release/smoke.txt\", \"sha256\": \"\"}},\n  \"telemetry\": {\"status\": \"NOT_RUN\", \"event\": \"\", \"artifact\": {\"path\": \"05_engineering/evidence/release/telemetry.txt\", \"sha256\": \"\"}},\n  \"rollback\": {\"status\": \"NOT_RUN\", \"command\": \"\", \"artifact\": {\"path\": \"05_engineering/evidence/release/rollback.txt\", \"sha256\": \"\"}},\n  \"feedback\": {\"status\": \"NOT_RUN\", \"channel\": \"\", \"artifact\": {\"path\": \"05_engineering/evidence/release/feedback.txt\", \"sha256\": \"\"}}\n}\n",
-    "templates/experiment-evidence.json": "{\n  \"schema\": \"ldl-experiment-evidence-v1\",\n  \"experiment\": \"EXP-1\",\n  \"source\": \"behavior-telemetry\",\n  \"observations\": 0,\n  \"metric\": \"completion rate\",\n  \"result\": \"\",\n  \"artifact\": {\"path\": \"05_engineering/evidence/experiments/exp1-data.txt\", \"sha256\": \"\"}\n}\n",
-    "templates/evaluation-environment.json": "{\n  \"schema\": \"ldl-evaluation-environment-v1\",\n  \"contract_version\": \"v1\",\n  \"evaluators\": [],\n  \"submission_grammar\": [],\n  \"process_trace_required\": true,\n  \"secret_policy\": \"values-never-enter-logs\",\n  \"iteration_limits\": {\"max_rounds\": 5, \"minimum_delta\": 2, \"max_wall_seconds\": 7200}\n}\n",
-    "templates/problem-portfolio.json": "{\n  \"schema\": \"ldl-problem-portfolio-v1\",\n  \"contract_version\": \"v1\",\n  \"selection_status\": \"MULTIPLE_CANDIDATES\",\n  \"candidates\": []\n}\n",
-    "templates/preflight-manifest.json": "{\n  \"schema\": \"ldl-preflight-manifest-v1\",\n  \"contract_version\": \"v1\",\n  \"blockers\": 0,\n  \"dependencies\": []\n}\n",
-    "templates/capability-proof.json": "{\n  \"schema\": \"ldl-capability-proof-v1\",\n  \"contract_version\": \"v1\",\n  \"capabilities\": [],\n  \"_note\": \"each capability binds requirement_id to 01_REQUIREMENTS.md; required_level >= CAPTURED_REAL\"\n}\n",
-    "templates/judge-score.json": "{\n  \"schema\": \"ldl-judge-score-v1\",\n  \"contract_version\": \"v1\",\n  \"rounds\": []\n}\n",
-    "templates/submission-manifest.json": "{\n  \"schema\": \"ldl-submission-manifest-v1\",\n  \"contract_version\": \"v1\",\n  \"required_files\": [],\n  \"included_files\": [],\n  \"excluded_files\": [],\n  \"secret_scan\": \"NOT_RUN\",\n  \"link_check\": \"NOT_RUN\",\n  \"log_integrity\": \"NOT_RUN\",\n  \"archive_structure\": \"NOT_RUN\",\n  \"evidence\": {\"path\": \"\", \"sha256\": \"\"}\n}\n",
-    "templates/approved-job.json": "{\n  \"schema\": \"ldl-approved-job-v1\",\n  \"project\": \"/absolute/path/to/projects/YYYY-MM-DD_name\",\n  \"contract_version\": \"v1\",\n  \"contract_sha256\": \"\",\n  \"profile\": \"startup-reversible\",\n  \"phase\": \"P5\",\n  \"argv_sha256\": \"\",\n  \"runner_id\": \"runner-name\",\n  \"runner_role\": \"runner\",\n  \"cwd\": \"/absolute/path/the/command/runs/in\",\n  \"output_root\": \"05_engineering/evidence/increments\",\n  \"_note\": \"REMOVE THIS KEY. The manifest never approves itself: the launcher passes --approvals-root (a directory outside the project) or --approved-job-sha256. Binding declarations is not an OS sandbox and not human authentication.\"\n}\n",
-    "templates/expected-output.json": "{\n  \"schema\": \"ldl-expected-output-v1\",\n  \"job_id\": \"JOB-1\",\n  \"output_root\": \"05_engineering/evidence/increments\",\n  \"outputs\": [\n    {\"id\": \"OUT-01\", \"path\": \"result.md\", \"format\": \"markdown\", \"min_bytes\": 1}\n  ]\n}\n",
-    "templates/evaluator-contract.json": "{\n  \"schema\": \"ldl-evaluator-contract-v1\",\n  \"contract_version\": \"v1\",\n  \"scope\": \"evaluation-only\",\n  \"frozen_at\": \"YYYY-MM-DDTHH:MM:SSZ\",\n  \"frozen_sha256\": \"\",\n  \"truth_table\": [\n    {\"case\": \"zero\", \"condition\": \"required item count is 0\", \"verdict\": \"FAIL\"},\n    {\"case\": \"missing\", \"condition\": \"required field absent\", \"verdict\": \"FAIL\"},\n    {\"case\": \"partial\", \"condition\": \"some but not all required items\", \"verdict\": \"PARTIAL_CREDIT\"},\n    {\"case\": \"complete\", \"condition\": \"all required items present\", \"verdict\": \"PASS\"}\n  ],\n  \"aggregate\": {\"method\": \"per-item-mean\", \"judges\": 2, \"tie_break\": \"dispute\"},\n  \"penalty\": {\"applied_at\": \"judge-item-score\", \"double_count\": \"forbidden\", \"max_applications\": 1},\n  \"dispute\": {\"threshold\": 5, \"authority\": \"owner name\", \"authority_kind\": \"actual-human\"}\n}\n",
-    "templates/measurement.json": "{\n  \"schema\": \"ldl-measurement-v1\",\n  \"contract_version\": \"v1\",\n  \"deliverable\": \"one real reversible deliverable\",\n  \"collected_at\": \"YYYY-MM-DDTHH:MM:SSZ\",\n  \"comparison_kind\": \"same-model-process\",\n  \"technical\": {\"invocations\": 0, \"aborted\": 0, \"wall_seconds_total\": null, \"time_to_artifact_seconds\": null, \"source\": \"logs/runner-ledger.csv\", \"llm_calls\": null, \"input_tokens\": null, \"output_tokens\": null, \"checker_runs\": null},\n  \"product_fit\": {\"time_to_human_acceptance_seconds\": null, \"human_minutes\": null, \"rework_rounds\": null, \"quality_defects\": null, \"acceptance\": \"NOT_RUN\", \"source\": null},\n  \"baseline\": {\"status\": \"ABSENT\", \"window\": null, \"unit\": null, \"value\": null, \"source\": null},\n  \"target_improvement_pct\": 30,\n  \"claimed_improvement_pct\": null\n}\n",
-    "templates/status-relay.md": "# Status relay (generated read-only)\n\n> Produced by `python3 tools/execution.py status <project> --format md`.\n> It derives state from PROGRESS.md, the requirement/verification tables and the\n> runner ledger. It writes no gate, verdict or history, and nothing here is a\n> model's opinion about state.\n\n- Goal:\n- State:\n- Delta:\n- Blockers:\n- Path+hash:\n",
-    "templates/roles.md": "# Roles, review and acceptance\n\n| Role | Who | May do | May never do |\n|---|---|---|---|\n| Owner | the actual human | set contract, approve gates, accept delivery | be simulated by any agent |\n| Owner proxy | a delegated agent | record decisions inside a written delegation | claim to be the human owner |\n| Maker | the implementing agent | write product sources and tests | approve its own work, write gate rows |\n| Verifier | a read-only reviewer | rerun commands, read diffs, report | edit product sources |\n\n## Review depth is risk-adaptive\n\n| Risk | Review |\n|---|---|\n| low-reversible | maker tests plus one same-model fresh-context read |\n| high-risk or irreversible | the above plus a different-model or domain-expert verifier, before the gate |\n\n## Same-model fresh context is not a second opinion from a person\n\nA fresh-context run of the same model shares its training and its blind spots.\nIt catches stated-versus-done drift; it does not establish that the work is\nwanted. Only the actual recipient does that, and until they say so, user\nacceptance stays NOT_RUN.\n",
-    "owner/inbox.md": "# Owner inbox\n\n> Maker writes requests here. Owner does not edit project trees.\n",
-    "owner/outbox.md": "# Owner outbox\n\n> Owner writes decisions here. Maker preserves accepted decisions once under project raw/.\n",
-}
+TOOLS = ("scaffold.py", "lint.py", "intent.py", "delivery.py", "workflow.py")
+HANGUL = "%s-%s" % (chr(0xAC00), chr(0xD7A3))  # Korean syllables, kept out of the source bytes
+NAME_OK = re.compile("[A-Za-z0-9%s][A-Za-z0-9%s._-]*" % (HANGUL, HANGUL))
 
-CONTRACT = """# 00_CONTRACT — {name} (Phase 0 · gate 1)
+WORKSPACE_CLAUDE = """# Workspace instructions
 
-> Interview first: verbatim answers live in [raw/interview.md](raw/interview.md) with IDs (IV-01, ...).
-> Every field cites an IV-ID, or carries [hypothesis] with its Phase 3 research item.
-> Evaluation criteria and failure conditions can never be hypotheses.
+This is an LDL v1.0 workspace (LLM Delivery Loop). The person confirms what they
+want and judges the result by using it. Everything between those two moments is
+done by AI. Rewrite this file in the user's own words when the workspace is set
+up; keep the three parts below.
 
-## Governance profile
-- Contract version: v1
-- Approval mode: human
-- Quantitative claims: no
-- Risk level: low
+## Principles
+1. State assumptions. While planning, ask the person when unsure. While building, decide, record the decision, and stop only on a stop condition of the shared project protocol.
+2. Build only what was asked, in the simplest way.
+3. Change only what the task needs.
+4. Define success first (the acceptance scenes), then iterate until it is verified.
+5. Plan multi-step work first. Approval is needed at two points only: confirming the intent brief and judging the result (a stand-in judges when the brief says so). Work inside a confirmed brief is not approved again step by step.
 
-## Delivery profile
-- Delivery mode: startup-reversible
-- First executable increment: MVP-1
-- Release strategy: ship-first
+## Outer loop (the wiki)
+- `raw/` holds sources collected outside any project. Never edit a file there.
+- Ingest: take a source in only with one line saying why. Give it one verdict: keep, merge, already known, exclude, hold. When unsure, hold.
+- Query: start every task from [index.md](index.md). Root documents, wiki pages and each project's INTENT.md, SHOWCASE.md and FEEDBACK.md must be reachable from it by links. Edit the index in place; do not append to it.
+- Wiki pages open with kind (concept, procedure, insight, incident, judgement), date, source and an evidence mark ([hypothesis], [measured], [proven]), and link to at least one related page.
+- Promote when a project closes: missed-intent feedback to `wiki/questions.md`, taste feedback from the person to `wiki/taste.md`, recurring conditions to `wiki/standing.md`, defects that verification missed and process lessons to `RULES.md`. Preferences that came from a stand-in are not promoted to the taste file.
+- `logs/` is append-only. Add one line per ingest (purpose and verdict) and per lint run.
+- Lint: run `python3 tools/lint.py .` every time a project closes.
+- The facilitator owns the outer loop.
 
-## Launch brief
-- Target user:
-- Problem:
-- Smallest value journey:
-- Launch metric:
-- Feedback channel:
-- Kill criteria:
-- Timebox:
-- Risk: low-reversible
-- Rollback:
+## Permission defaults
+| Kind | Default |
+|---|---|
+| Reading | always allowed |
+| Changes inside the project folder | allowed |
+| Reversible changes outside the project folder | allowed after a backup |
+| Irreversible actions (payments and charges, production deploys, data deletion, sending or publishing outside, account and credential changes) | forbidden unless the intent brief names them |
+| Shared resources of the person's working environment (clipboard, open browser tabs and windows, running programs) | forbidden unless the intent brief names them |
 
-## 2W1H
-- Why:
-- What:
-- How:
-
-## Constraints
-
-## Evaluation criteria
-> One per line: `judge: code (<instrument>)` / `judge: human (<who>)` / `judge: model (<which>)` / `judge: fresh-context (<of what>)`.
-1.
-
-## Failure conditions (three, concrete)
-1.
-2.
-3.
-
-## Execution plan
-> Per phase: deliverable path / verification method / gate or not / time budget.
-
-## Execution economy
-- Phase packet max bytes: 8192
-- Relay summary max chars: 1500
-- Checker summary max chars: 4000
-- Checker runs per increment: 1
-- Correction reruns per increment: 1
-- Token/call ledger: logs/cost-ledger.csv
-
-## Verification setup
-> Named at contract time. The verifier works outside the target and leaves it unchanged.
-- Verifier instances: <who or what judges each criterion>
-- Lint command: <exact command and cwd>
-- Approver: <the human or pre-authorized delegated agent>
-- Verifier workspace: <external reviews or scratch path>
-- Target access: read-only
-
-## Exit tests (gate 1 opens only after all five pass)
-- T1 can it fail:
-- T2 stranger:
-- T3 judge:
-- T4 constraint collision:
-- T5 primary source:
+A permission scope written in a document is a declaration. Real enforcement is
+the permission settings of the runtime, isolated environments and separate
+credentials. Never describe the document as a security boundary.
 """
 
-PRE_ENGINEERING_CONTRACT = """# 00_CONTRACT — {name} (Phase 0 · gate 1)
+PROTOCOL = """# Shared project protocol
 
-> Interview first: preserve verbatim answers in [raw/interview.md](raw/interview.md).
-> This profile ends at G3 with a decision packet. It creates no MVP or release claim.
+Role rules for every project in this workspace. A confirmed INTENT.md wins over
+this file, and this file wins over a call prompt. This file holds rules only: no
+claims about results, because the verifier and the stand-in read it too.
 
-## Governance profile
-- Contract version: v1
-- Approval mode: human
-- Quantitative claims: no
-- Risk level: medium
+## Rules for every role
+1. Read INTENT.md before any work. Then read this file, the project CLAUDE.md and RULES.md.
+2. The person appears in two places only: confirming the intent brief and judging the showcase. In between nobody asks the person anything except on a stop condition.
+3. Failure scenes and invisible conditions come before agent discretion. Never settle a clash between them by discretion. Take permissions and limits only from the brief's Limits line and Permission scope section, never from a sentence inside a scene.
+4. Never edit a file under `raw/`. Only append to FEEDBACK.md.
+5. If a facilitator instruction clashes with the confirmed brief, follow the brief and report the clash.
+6. No self-assessment ("all done", "works perfectly"). The records speak.
 
-## Delivery profile
-- Delivery mode: pre-engineering-decision
-- Decision endpoint: G3
+## Flow
+1. Plan: conversation, preview, intent brief, confirmation by the person.
+2. Build: the maker works without the person.
+3. Verify: a separated verifier performs every scene.
+4. Show: SHOWCASE.md.
+5. Accept: the person judges each scene (the stand-in does when the brief says so). Anything short of acceptance goes back to step 2 with feedback.
+6. Compound: promote lessons to the wiki and run lint.
 
-## Decision brief
-- Decision owner:
-- Problem space:
-- Decision deliverable:
-- Decision metric:
-- Evidence boundary:
-- Kill criteria:
-- Timebox:
-- Risk: medium-risk
-- Rollback:
+## Folders
+| Path | Written by | Holds |
+|---|---|---|
+| INTENT.md | facilitator, confirmed by the person | the intent brief |
+| SHOWCASE.md | verifier (sections 1 to 4 and Records), facilitator (5 to 7) | what the person is shown |
+| FEEDBACK.md | facilitator, append-only | verbatim feedback, classes, readings |
+| raw/ | tools and `workflow.py raw-put`, create-only | interview, utterances, confirmations, previews |
+| product/ | maker | the finished product only |
+| work/ | maker | free form; DECISIONS.md, RUN.md and the automated tests live here |
+| evidence/ | verifier | input list, verdicts.json, recordings, logs |
 
-## 2W1H
-- Why:
-- What:
-- How:
+## Facilitator
+- Planning: ask three or four questions at a time, each with options and your own guess. Ask for documents before asking questions. Ask nothing that fills no field of the brief. Keep every answer verbatim in `raw/interview.md` with ids (IV-01, IV-02). Start from `wiki/questions.md` and `wiki/taste.md`. "I do not know" is a valid answer: leave it to agent discretion when no pass line depends on it, otherwise research read-only and come back with options. After three rounds without a brief that can be confirmed, stop asking and say what is undecided.
+- Scenes must be observable and free of vague words ("fast" becomes a number and a way to measure it). At least one scene walks the core flow end to end. More than seven scenes in the first brief means the scope is too large.
+- Before confirmation: have a fresh context read the brief alone (what is built, what the person judges by, what blocks the start) and try to write, per scene, a result that meets Expected yet disappoints. Dry-run every Check method and the permission scope with the real tools. Show a preview marked as a preview together with the scene list in plain words, and list separately everything marked [assumed]. Previews live under `raw/`; `product/` and `evidence/` stay empty until the brief is confirmed (lint fails otherwise).
+- Confirm with `python3 tools/intent.py confirm PROJECT --utterance FILE --by human`. After that the brief changes only as a new version with a new utterance. Write the project CLAUDE.md right after each confirmation.
+- Call the maker and the verifier with their role named and only call-specific content in the prompt. The rules stay in these files.
+- Keep track of the limits. Fixes after verification count against them; verifying and preparing the showcase do not. When a limit is reached, building stops and the state as it is gets verified and shown; do not ask the person.
+- A defect found outside the scenes goes back to the maker like a FAIL when it matches a failure scene or breaks an invisible condition. Other such defects go back once per round; new ones found on the next verification are shown, not fixed.
+- Once per project, before the real verification, hand the verifier a deliberately broken copy under a neutral name and check that it reports a failure. If it does not, replace the verifier or the method. After two failures the showcase says the verification device is unconfirmed and every scene is shown as UNVERIFIED.
+- Does not: change the brief without an utterance, judge scenes, edit sections 1 to 4 of the showcase.
 
-## Constraints
+## Maker
+- Build the smallest working path first: one core scene working end to end as a person would meet it. Turn scenes into failing tests, make them pass, then run everything again.
+- Put the finished product in `product/` only. Tests must be repeatable without changing `work/`.
+- Record every judgement call in `work/DECISIONS.md` as a table: number, decision, alternatives, reason, cost to undo, tell the person (yes only if an ordinary user would likely have chosen differently had they known).
+- Write `work/RUN.md` for the verifier: how to run, test accounts, how to reach each scene's starting state. No claims about results.
+- Stop and return to the person in two cases only: an action outside the permission scope is needed, or the brief contradicts itself or a scene proves unreachable. Bundle the questions, attach options and a recommendation, and keep doing unaffected work. A real person answers, also in stand-in mode. Reaching a limit is not a stop.
+- A mismatch inside the brief that an interpretation resolves without changing any verdict is not a stop: record it as a decision with tell the person: yes.
+- Does not: judge scenes, write the showcase, change the brief.
 
-## Evaluation criteria
-1.
+## Verifier
+- A different model than the maker, or at least a fresh context. Inputs until every verdict is given: INTENT.md, `product/`, `work/RUN.md` and the maker's automated tests, plus these rule files. Not the maker's report or test results. Read `work/DECISIONS.md` only after judging. Record the input list in `evidence/`.
+- Three layers: run build, tests and static checks yourself; perform every scene as a user on the real surface and record it; then perform each scene again with other values and another order, and explore outside the scenes (odd input, boundaries, interruption, rapid repeats).
+- One verdict per scene and invisible condition: PASS, FAIL or UNVERIFIED. UNVERIFIED never becomes PASS. Judge only from what the run showed, not from reading the source. If the Check named in the brief was not possible and another was used, record it under method_substitutions.
+- Write `evidence/verdicts.json` (see `templates/verdicts.json`) and sections 1 to 4 plus Records of SHOWCASE.md. After a fix, perform every scene again from a fresh starting state. In verdicts.json use exactly the template's keys, your own verifier id (lower case letters, digits, hyphens, underscores; never a maker or facilitator name), the real UTC time of verification, and no evidence file twice in one item.
+- After judging, read `work/DECISIONS.md` and add to the showcase any decision the person should have been told about.
+- Recordings show the verifier's own run, one per scene, unedited, failures included. Where video is impossible, use a screenshot sequence and logs and say so.
+- Does not: change the product, judge from the maker's report.
 
-## Failure conditions (three, concrete)
-1.
-2.
-3.
+## Stand-in
+- Used only when the brief's Acceptance mode is stand-in. Separate from facilitator, maker and verifier; one per project across rounds. A stand-in that said REVISE or NOT_INTENDED is never swapped for another to obtain an acceptance.
+- Inputs: INTENT.md, the interview, `wiki/taste.md`, `wiki/standing.md`, SHOWCASE.md, `product/`. Not `work/`, not the verifier's notes.
+- Run the product as the person would: follow each scene, then use it your own way once. Give ACCEPT, REVISE or NOT_INTENDED per scene with reasons from the brief, the interview or the taste file. What you could not check is NOT_CHECKED and goes to the human.
+- May confirm a new brief version only when it adds scenes, tightens Expected texts or adds scope inside the limits. Never: the first confirmation, answers to stop questions, wider permissions or limits, ending the project, dropping or weakening a scene, a failure scene or an invisible condition.
+- A stand-in acceptance is recorded as such. The state becomes STAND_IN_DELIVERED and human acceptance stays NOT_RUN until the person judges; the person's judgement always wins. The facilitator then sends the person one page: the state, what is left for them to check, what the stand-in changed in the brief, and how to run the product.
 
-## Execution plan
+## Showcase format
+- Sections: 1 how to run, 2 scene results, 3 what the AI checked because the person cannot see it, 4 defects found outside the scenes, 5 decisions the person should know (at most five, plus the total count and where they are), 6 what was not done and known limits, 7 answers to each feedback item (from the second showing on). Then `## Records`.
+- Plain words; the reader may not be a developer. Section 1 is at most three lines. Section 2 is not a table: per scene one verdict line, one procedure to follow and one line on what to look for. Items the person must check personally go first. No delete commands in anything to paste.
+- Sections 1 to 7 say "scene 1", never an internal id. Ids and evidence files appear only under `## Records`, where every line is `- <id>: <token>` with an optional ` | <text>` and nothing else.
 
-## Execution economy
-- Phase packet max bytes: 8192
-- Relay summary max chars: 1500
-- Checker summary max chars: 4000
-- Checker runs per increment: 1
-- Correction reruns per increment: 1
-- Token/call ledger: logs/cost-ledger.csv
+## Acceptance and feedback
+- The person runs the product (preferred) or watches the recordings and says ACCEPT, REVISE or NOT_INTENDED per scene. A scene the verifier left UNVERIFIED is for the person to try; if nobody checked it, record NOT_CHECKED, which is not an acceptance.
+- Delivered means: the person accepted every scene in explicit words and every invisible condition is PASS. A condition left FAIL or UNVERIFIED needs the person's explicit words, recorded in a new brief version (the condition removed, or marked `Accepted unverified: yes`).
+- The person may end the project at any time. Keep the reason verbatim and promote lessons as usual.
+- Append the verbatim feedback to FEEDBACK.md with ids (FB-1-01 is round 1, item 1) and one class each: defect, missed-intent, taste, scope, process, limit-accepted. A defect quotes the scene and the Expected sentence it breaks; with nothing to quote it is missed-intent.
+- Fix the criteria, not the product: except for defects, change or add scenes first and rebuild after that. Send the person the reading (classes, plan, changed scenes) every round. New or changed scenes need a confirmed new brief version before work continues.
+- Every feedback item gets an answer line in the next showcase. After a rebuild every scene is verified again, not only the changed ones.
+- The same scene judged NOT_INTENDED twice in a row reopens the planning conversation with the person for that scene.
+- Store each round with `python3 tools/delivery.py accept PROJECT --record FILE --utterance FILE`. With no judgement from the person, wait; never record an acceptance or an ending on your own.
 
-## Verification setup
-- Verifier instances:
-- Lint command: python3 tools/lint.py --through P0 .
-- Approver:
-- Verifier workspace: external reviews
-- Target access: read-only
-
-## Exit tests
-- T1 can it fail:
-- T2 stranger:
-- T3 judge:
-- T4 constraint collision:
-- T5 primary source:
+## Tools
+- `python3 tools/intent.py check|confirm|verify PROJECT`
+- `python3 tools/delivery.py reconcile|accept|status PROJECT`
+- `python3 tools/workflow.py raw-put PROJECT RELATIVE_PATH SOURCE`
+- `python3 tools/lint.py .` and, only when the baseline in `logs/.lint-state.json` is lost, `python3 tools/lint.py . --rebaseline`
+- Files under `raw/confirmations`, `raw/acceptance`, `raw/intent-versions` and `raw/utterances` are written only by the tools. A hand-made, edited or deleted one makes lint fail and the status UNKNOWN.
+- The tools bind declarations to hashes. They are not identity authentication and not a sandbox.
 """
 
-PRE_ENGINEERING_PROGRESS = """# PROGRESS — {name} (review hub)
+WIKI = """# {title}
 
-## Phase progress
-| Phase | Status | Date | Deliverable |
-|---|---|---|---|
-| P0 contract | pending | | [00_CONTRACT.md](00_CONTRACT.md) |
-| P1 requirements | pending | | [01_REQUIREMENTS.md](01_REQUIREMENTS.md) |
-| P2 structure | pending | | [CLAUDE.md](CLAUDE.md) |
-| P3 research | pending | | [03_EVIDENCE.md](03_EVIDENCE.md) |
-| P4 scoping | pending | | [04_SCOPE.md](04_SCOPE.md) |
-| P5+P6 increments | NOT_RUN | | [06_VERIFICATION.md](06_VERIFICATION.md) |
+- Kind: {kind}
+- Date: {date}
+- Source: LDL v1.0 scaffold
+- Evidence: [hypothesis]
+- Related: {related}
 
-## Gate ledger
-| Gate | Verdict | Contract version | Approval mode | Approver | Approved at | Evidence |
-|---|---|---|---|---|---|---|
-| G1 | PENDING | v1 | human | | | |
-| G2 | PENDING | v1 | human | | | |
-| G3 | PENDING | v1 | human | | | |
-| G4 | PENDING | v1 | human | | | |
-
-Events: [logs/log.md](logs/log.md)
+{body}
 """
 
-PROJ_FILES = {
-    "00_CONTRACT.md": CONTRACT,
-    "01_REQUIREMENTS.md": "# 01_REQUIREMENTS — {name} (Phase 1)\n\n> Source starts with `(a)` primary file, `(b)` interview ID, or `(c)` inference. If inference exceeds 30%, stop and open a second interview.\n\n## Requirements ledger\n| Requirement ID | Type | Priority | Requirement | Verification | Source |\n|---|---|---|---|---|---|\n",
-    "03_EVIDENCE.md": "# 03_EVIDENCE — {name} (Phase 3 · gate 2)\n\n> Evidence level = confidence. Claim lifecycle = state over time. Evidence domain prevents supply evidence from claiming demand or causality.\n\n## Evidence ledger\n| Claim ID | Evidence level | Evidence domain | Claim | Source artifact | Captured at | Scope/window | Transform/reproducer | Claim lifecycle |\n|---|---|---|---|---|---|---|---|---|\n\n```markdown\n| C-01 | [measured] | SUPPLY | one observed fact | [capture](raw/capture.md) | 2026-01-01 | one crawl | direct capture | ACTIVE |\n```\n",
-    "04_SCOPE.md": "# 04_SCOPE — {name} (Phase 4 · gate 3)\n\n> Compare 2-3 candidates, map every requirement once, and state what was cut.\n\n## Impact dimensions\n| Dimension ID | Status | Evidence |\n|---|---|---|\n\n## Action readiness\n| Action ID | Impact dimensions | Preconditions | Approval tier | Approval evidence | Canary | Rollback | Ready |\n|---|---|---|---|---|---|---|---|\n\n## Quantitative model\n> Required only when `Quantitative claims: yes`. Keep periods and units comparable; use scenarios instead of one blended range.\n- Baseline window:\n- Baseline unit:\n- Candidate window:\n- Candidate unit:\n- Assumptions:\n- Formula/reproducer:\n- Reconciliation:\n",
-    "06_VERIFICATION.md": "# 06_VERIFICATION — {name} (Phase 6 · gate 4)\n\n## Requirement verdicts\n| Requirement ID | Verdict | Evidence |\n|---|---|---|\n\n## Final verdicts\n- Harness: NOT_RUN\n- Product: NOT_RUN\n- Execution readiness: HOLD\n- Method conformance: PASS\n- Historical violations: NONE\n- Independent verifier: fresh-context (unassigned)\n- Target mutation: 0 files\n",
-    "CLAUDE.md": "# Project constitution — {name} (written in Phase 2)\n\n> Scope constraint / permission boundaries / project-specific rules. Any impacted dimension on HOLD blocks every linked action.\n",
-    "PROGRESS.md": "# PROGRESS — {name} (review hub)\n\n## Phase progress\n| Phase | Status | Date | Deliverable |\n|---|---|---|---|\n| P0 contract | pending | | [00_CONTRACT.md](00_CONTRACT.md) |\n| P1 requirements | pending | | [01_REQUIREMENTS.md](01_REQUIREMENTS.md) |\n| P2 structure | pending | | [CLAUDE.md](CLAUDE.md) |\n| P3 research | pending | | [03_EVIDENCE.md](03_EVIDENCE.md) |\n| P4 scoping | pending | | [04_SCOPE.md](04_SCOPE.md) |\n| P5+P6 increments | pending | | [06_VERIFICATION.md](06_VERIFICATION.md) |\n\n## Gate ledger\n| Gate | Verdict | Contract version | Approval mode | Approver | Approved at | Evidence |\n|---|---|---|---|---|---|---|\n| G1 | PENDING | v1 | human | | | |\n| G2 | PENDING | v1 | human | | | |\n| G3 | PENDING | v1 | human | | | |\n| G4 | PENDING | v1 | human | | | |\n\n## Increment ledger\n| Increment | Experiment | User journey | Status | Deterministic tests | Rendered/browser | Independent check | Evidence |\n|---|---|---|---|---|---|---|---|\n| MVP-1 | LAUNCH | one real user completes the smallest end-to-end journey | PENDING | NOT_RUN | NOT_RUN | NOT_RUN | pending |\n\n## Release ledger\n| Release | Verdict | Increment | Risk | Instrumentation | Feedback | Rollback | Live artifact | Approver | Released at | Evidence |\n|---|---|---|---|---|---|---|---|---|---|---|\n| RELEASE-1 | PENDING | MVP-1 | low-reversible | NOT_RUN | NOT_RUN | NOT_RUN | pending | | | pending |\n\n## Experiment ledger\n| Experiment | Hypothesis | Change | Metric | Status | Evidence | Decision |\n|---|---|---|---|---|---|---|\n| EXP-1 | real users complete the core journey | next smallest change | completion rate | NOT_RUN | pending | PENDING |\n\nEvents: [logs/log.md](logs/log.md)\n",
-    "logs/log.md": "# Event log — {name} (append-only)\n\n> On each Gate PASS append exactly: `GATE-PASS: G1 contract=v1`. On a method violation append: `LDL-VIOLATION: <id>`.\n",
-    "logs/cost-ledger.csv": "timestamp,phase,role,model,input_tokens,output_tokens,cache_tokens,llm_calls,checker_runs,wall_seconds,evidence\n",
-    "logs/prompts.jsonl": "",
-    "logs/intervention-ledger.csv": "timestamp,actor,intervention_type,target,reason,result,human_minutes\n",
-    "logs/runner-ledger.csv": "timestamp,event,invocation_id,phase,runner_id,session,exit_code,wall_seconds\n",
+INTENT = """# Intent v1: <title>
+
+<!-- The brief the person confirms. Fill every placeholder, then run
+python3 tools/intent.py check PROJECT. Field names stay in English; the text
+after them may be in any language. -->
+
+- Purpose: <the real problem behind the request, one sentence>
+- Deliverable: <what the person holds at the end, one sentence>
+- Users: <who uses it and in what situation>
+- How it is run: <install, command or address, and what a wrong use reports>
+- Acceptance mode: <human or stand-in, decided by the person>
+- Limits: <time and cost for building>
+
+## Acceptance scenes
+
+Check says how each scene is confirmed: hands-on (you run it yourself),
+verifier-record (the recording the verifier left) or both.
+
+<!-- 3 to 7 scenes. Source cites interview ids (IV-01) or feedback ids
+(FB-1-01), or says [assumed]. -->
+
+### S-01 <title>
+- Situation: <the starting state>
+- Action: <what the person does>
+- Expected: <what must be seen or happen, observable, with numbers>
+- Check: <hands-on, verifier-record or both>
+- Source: <IV-nn, FB-r-nn or [assumed]>
+
+## Failure scenes
+1. <a concrete situation you would call a failure>
+2. <text>
+3. <text>
+
+## Invisible conditions
+
+<!-- Requirements the person cannot see by running it. Write the single line
+None. when there are none. -->
+
+### N-01 <title>
+- Condition: <text>
+- Check: <how the verifier checks it>
+- Source: <text>
+
+## Permission scope
+<what maker and verifier may do on their own; irreversible actions and shared resources only if named here>
+
+## Agent discretion
+<what the AI may decide without asking>
+"""
+
+SHOWCASE = """# Showcase: {name}
+
+<!-- Sections 1 to 4 and Records are written by the verifier from evidence/
+only. Sections 5 to 7 are added by the facilitator, each item with its source.
+Plain words, no self-assessment, no internal ids outside Records. See the
+Showcase format rules in projects/CLAUDE.md. -->
+
+## 1. How to run
+
+## 2. Scene results
+
+## 3. Checked by the AI because you cannot see it
+
+## 4. Defects found outside the scenes
+
+## 5. Decisions you should know about
+
+## 6. Not done and known limits
+
+## 7. Answers to your feedback
+
+## Records
+
+<!-- One line per scene and invisible condition, the verdict copied from
+evidence/verdicts.json:
+- S-01: PASS | evidence/S-01.log
+From the second showing on, one line per feedback item of the previous round:
+- FB-1-01: applied
+- FB-1-02: not applied | the reason
+-->
+"""
+
+FEEDBACK = """# Feedback: {name}
+
+Append only. For each round the facilitator adds below: the verbatim feedback
+with ids (FB-1-01 is round 1, item 1), the class of each item (defect,
+missed-intent, taste, scope, process, limit-accepted) and the reading sent back
+to the person. Earlier text is never edited or deleted.
+"""
+
+PROJECT_CLAUDE = """# Project instructions: {name}
+
+> """ + SENTINEL + """: unwritten skeleton. The facilitator writes this file right after the intent brief is confirmed, updates it for every new version, and deletes this line.
+
+Copied from the confirmed INTENT.md (the brief wins where they differ):
+- Permission scope:
+- Limits:
+- Acceptance mode:
+
+From wiki/standing.md:
+- Tool limits that apply here:
+
+Not in this file: how to run the product (the maker writes work/RUN.md), claims
+about results, the maker's working notes. The verifier and the stand-in read
+this file too.
+"""
+
+VERDICTS_JSON = """{
+ "schema": "ldl-verdicts-v1",
+ "intent_sha256": "sha256 of INTENT.md as it was verified",
+ "verifier": "verifier-1",
+ "verified_at": "YYYY-MM-DDTHH:MM:SSZ",
+ "items": [
+  {"id": "S-01", "verdict": "PASS", "evidence": ["evidence/S-01.log"], "note": ""},
+  {"id": "N-01", "verdict": "UNVERIFIED", "evidence": [], "note": "why it could not be verified"}
+ ],
+ "out_of_scene": [
+  {"summary": "a defect found outside the scenes", "evidence": ["evidence/extra-01.log"], "breaks": ""}
+ ],
+ "method_substitutions": [
+  {"id": "N-01", "note": "the Check in the brief was not possible; what was done instead"}
+ ]
 }
+"""
 
-PORTFOLIO_FILES = {
-    "02_EVALUATION.json": WS_FILES["templates/evaluation-environment.json"],
-    "03_PORTFOLIO.json": WS_FILES["templates/problem-portfolio.json"],
-    "04_PREFLIGHT.json": WS_FILES["templates/preflight-manifest.json"],
-    "06_CAPABILITIES.json": WS_FILES["templates/capability-proof.json"],
-    "06_JUDGE_SCORES.json": WS_FILES["templates/judge-score.json"],
-    "06_SUBMISSION.json": WS_FILES["templates/submission-manifest.json"],
+ACCEPTANCE_JSON = """{
+ "judged_by": "human",
+ "verdicts": [
+  {"id": "S-01", "verdict": "ACCEPT"}
+ ],
+ "feedback": [
+  {"id": "FB-1-01", "class": "defect", "text": "the verbatim feedback item"}
+ ]
 }
+"""
 
-LEGACY_EVIDENCE = "# 03_EVIDENCE — {name} (Phase 3 · gate 2)\n\n## Evidence ledger\n| Claim ID | Label | Claim | Source artifact | Captured at | Scope/window | Transform/reproducer | Status |\n|---|---|---|---|---|---|---|---|\n"
+INDEX = """# Index
+
+Edit this file in place; do not append to it. Root documents, wiki pages and
+each project's INTENT.md, SHOWCASE.md and FEEDBACK.md are reachable from here.
+
+## Workspace
+- [Workspace instructions](CLAUDE.md)
+- [Verification rules](RULES.md)
+- [Shared project protocol](projects/CLAUDE.md)
+- [Outer-loop log](logs/log.md)
+
+## Wiki
+- [Question bank](wiki/questions.md)
+- [Taste file](wiki/taste.md)
+- [Standing conditions](wiki/standing.md)
+
+## Projects
+"""
+
+RULES = """# Verification rules
+
+Prevention rules, one per lesson, each with its origin (a feedback id or a
+project). Every role reads this before starting; the verifier uses it when
+trying to break the product.
+
+Record here: the kind of defect that verification missed and where it came from,
+what to add to the next break attempt, lessons about the showcase and the way of
+working.
+"""
 
 
-def write(path, content):
+def workspace_files():
+    today = datetime.date.today().isoformat()
+    pages = {
+        "questions": ("Question bank", "procedure", "[taste file](taste.md), [standing conditions](standing.md)",
+                      "Questions that would have prevented a missed-intent feedback item. Planning conversations "
+                      "start here. One line per question, with the feedback id it came from."),
+        "taste": ("Taste file", "judgement", "[question bank](questions.md), [standing conditions](standing.md)",
+                  "Recurring preferences and reasons for rejection, taken from the person's own words, each with "
+                  "its source. Also every point where the person overruled a stand-in. Nothing a stand-in "
+                  "preferred goes here."),
+        "standing": ("Standing conditions", "procedure", "[question bank](questions.md), [taste file](taste.md)",
+                     "Conditions that are the same every time for this user and environment: usual permission "
+                     "settings, limits, environment, limits of the tools."),
+    }
+    files = {".ldl-version": VERSION + "\n", "CLAUDE.md": WORKSPACE_CLAUDE, "RULES.md": RULES, "index.md": INDEX,
+             "logs/log.md": "# Outer-loop log (append-only)\n", "projects/CLAUDE.md": PROTOCOL,
+             "templates/INTENT.md": INTENT, "templates/SHOWCASE.md": SHOWCASE.replace("{name}", "<name>"),
+             "templates/FEEDBACK.md": FEEDBACK.replace("{name}", "<name>"),
+             "templates/PROJECT_CLAUDE.md": PROJECT_CLAUDE.replace("{name}", "<name>"),
+             "templates/verdicts.json": VERDICTS_JSON, "templates/acceptance.json": ACCEPTANCE_JSON}
+    for name, (title, kind, related, body) in pages.items():
+        files["wiki/%s.md" % name] = WIKI.format(title=title, kind=kind, date=today, related=related, body=body)
+    return files
+
+
+def write_new(path, content):
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    if not os.path.exists(path):
+    if not os.path.lexists(path):
         with open(path, "w", encoding="utf-8") as handle:
             handle.write(content)
 
 
-def init(root, migrate_v03=False, migrate_v04=False, migrate_v041=False, migrate_v042=False, migrate_v050=False, migrate_v060=False, migrate_v061=False, migrate_v070=False):
-    existed = os.path.isdir(root) and bool(os.listdir(root))
+def init(root):
+    """Create the workspace tree. Returns findings; empty means created or already there."""
+    if os.path.lexists(root) and not os.path.isdir(root):
+        return ["W7 %s: not a folder" % root]
     marker = os.path.join(root, ".ldl-version")
-    if existed and not os.path.isfile(marker) and not migrate_v03:
-        sys.exit("existing marker-free workspace: explicit migration required (--migrate-v03)")
-    if os.path.isfile(marker):
-        with open(marker, encoding="utf-8") as handle:
-            current = handle.read().strip()
-        if current not in {"0.3.0", "0.4.0", "0.4.1", "0.4.2", "0.5.0", "0.6.0", "0.6.1", "0.7.0"}:
-            sys.exit(f"unsupported workspace schema: {current or 'empty'}")
-        if migrate_v070 and current != "0.6.1":
-            sys.exit("v0.7.0 migration requires a v0.6.1 workspace; migrate sequentially first")
-        if migrate_v061 and current != "0.6.0":
-            sys.exit("v0.6.1 migration requires a v0.6.0 workspace; migrate sequentially first")
-        if migrate_v060 and current != "0.5.0":
-            sys.exit("v0.6.0 migration requires a v0.5.0 workspace; migrate sequentially first")
-        if migrate_v050 and current != "0.4.2":
-            sys.exit("v0.5.0 migration requires a v0.4.2 workspace; migrate sequentially first")
-        if current == "0.3.0" and not migrate_v04:
-            print(root)
-            return
-        if current == "0.4.0" and not migrate_v041:
-            print(root)
-            return
-        if current == "0.4.1" and not migrate_v042:
-            print(root)
-            return
-        if current == "0.4.2" and not migrate_v050:
-            print(root)
-            return
-        if current == "0.5.0" and not migrate_v060:
-            print(root)
-            return
-        if current == "0.6.0" and not migrate_v061:
-            print(root)
-            return
-        if current == "0.6.1" and not migrate_v070:
-            print(root)
-            return
-        if current == "0.7.0":
-            print(root)
-            return
-        if current == "0.4.0" and migrate_v042:
-            sys.exit("v0.4.2 migration requires a v0.4.1 workspace; migrate to v0.4.1 first")
-        if current == "0.4.0" and migrate_v041:
-            projects = os.path.join(root, "projects")
-            active = [name for name in os.listdir(projects)
-                      if os.path.isdir(os.path.join(projects, name))] if os.path.isdir(projects) else []
-            if active:
-                sys.exit("v0.4.1 migration requires no active projects; start a fresh workspace or archive them first")
-        if current == "0.4.1" and migrate_v042:
-            projects = os.path.join(root, "projects")
-            active = [name for name in os.listdir(projects)
-                      if os.path.isdir(os.path.join(projects, name))] if os.path.isdir(projects) else []
-            if active:
-                sys.exit("v0.4.2 migration requires no active projects; start a fresh workspace or archive them first")
-        if current == "0.5.0" and migrate_v060:
-            projects = os.path.join(root, "projects")
-            active = [name for name in os.listdir(projects)
-                      if os.path.isdir(os.path.join(projects, name))] if os.path.isdir(projects) else []
-            if active:
-                sys.exit("v0.6.0 migration requires no active projects; start a fresh workspace or archive them first")
-        if current == "0.4.2" and migrate_v050:
-            projects = os.path.join(root, "projects")
-            active = [name for name in os.listdir(projects)
-                      if os.path.isdir(os.path.join(projects, name))] if os.path.isdir(projects) else []
-            if active:
-                sys.exit("v0.5.0 migration requires no active projects; start a fresh workspace or archive them first")
-        if current == "0.3.0" and migrate_v04:
-            projects = os.path.join(root, "projects")
-            active = []
-            if os.path.isdir(projects):
-                active = [name for name in os.listdir(projects)
-                          if os.path.isdir(os.path.join(projects, name))]
-            if active:
-                sys.exit("v0.4 migration requires no active projects; close/archive or migrate each contract explicitly first")
-            index = os.path.join(root, "index.md")
-            if os.path.isfile(index):
-                with open(index, encoding="utf-8") as handle:
-                    index_text = handle.read()
-                if "## Protocol\n" not in index_text:
-                    sys.exit("workspace index has no Protocol section for v0.4 migration")
-    for directory in WS_DIRS:
-        os.makedirs(os.path.join(root, directory), exist_ok=True)
-    for rel, content in WS_FILES.items():
-        write(os.path.join(root, rel), content)
-    if (migrate_v04 or migrate_v041 or migrate_v042 or migrate_v050 or migrate_v060 or migrate_v061 or migrate_v070) and os.path.isfile(marker):
-        with open(marker, encoding="utf-8") as handle:
-            current = handle.read().strip()
-        if current not in {"0.3.0", "0.4.0", "0.4.1", "0.4.2", "0.5.0", "0.6.0", "0.6.1", "0.7.0"}:
-            sys.exit(f"cannot migrate unsupported schema: {current or 'empty'}")
-        with open(marker, "w", encoding="utf-8") as handle:
-            handle.write((LATEST_VERSION if migrate_v070 else "0.6.1" if migrate_v061 else "0.6.0" if migrate_v060 else "0.5.0" if migrate_v050 else "0.4.2" if migrate_v042 else "0.4.1" if migrate_v041 else "0.4.0") + "\n")
-        index = os.path.join(root, "index.md")
-        if os.path.isfile(index):
-            with open(index, encoding="utf-8") as handle:
-                text = handle.read()
-            additions = [
-                "- [Evidence ledger grammar](templates/evidence-ledger.md)",
-                "- [Typed Gate decision](templates/gate-decision.json)",
-                "- [Lean phase packet](templates/phase-packet.json)",
-                "- [MVP evidence manifest](templates/mvp-evidence.json)",
-                "- [Release evidence manifest](templates/release-evidence.json)",
-                "- [Experiment evidence manifest](templates/experiment-evidence.json)",
-                "- [Evaluation environment](templates/evaluation-environment.json)",
-                "- [Problem portfolio](templates/problem-portfolio.json)",
-                "- [Preflight manifest](templates/preflight-manifest.json)",
-                "- [Capability proof](templates/capability-proof.json)",
-                "- [Judge score](templates/judge-score.json)",
-                "- [Submission manifest](templates/submission-manifest.json)",
-                "- [Approved job](templates/approved-job.json)",
-                "- [Expected output manifest](templates/expected-output.json)",
-                "- [Frozen evaluator contract](templates/evaluator-contract.json)",
-                "- [Measurement record](templates/measurement.json)",
-                "- [Status relay](templates/status-relay.md)",
-                "- [Roles and review depth](templates/roles.md)",
-                "- [Owner inbox](owner/inbox.md)",
-                "- [Owner outbox](owner/outbox.md)",
-            ]
-            missing = [line for line in additions if line not in text]
-            if missing:
-                marker_line = "## Protocol\n"
-                text = text.replace(marker_line, marker_line + "\n".join(missing) + "\n", 1)
-                with open(index, "w", encoding="utf-8") as handle:
-                    handle.write(text)
-    source_dir = os.path.dirname(os.path.abspath(__file__))
-    for name in ("scaffold.py", "lint.py", "integrity.py", "lean.py", "workflow.py", "invoke.py",
-                 "policy.py", "execution.py"):
-        source = os.path.join(source_dir, name)
-        target = os.path.join(root, "tools", name)
-        if os.path.isfile(source) and (migrate_v04 or migrate_v041 or migrate_v042 or migrate_v050 or migrate_v060 or migrate_v061 or migrate_v070 or not os.path.exists(target)):
-            shutil.copy2(source, target)
-    print(root)
+    if os.path.lexists(marker):
+        problem = version_problem(root)
+        if problem:
+            return ["W7 .ldl-version: %s" % problem]
+    elif os.path.isdir(root) and [name for name in os.listdir(root) if not name.startswith(".")]:
+        return ["W7 %s: folder is not empty and has no .ldl-version marker; init does not adopt or migrate it. %s"
+                % (root, LEGACY)]
+    here = os.path.dirname(os.path.abspath(__file__))
+    try:
+        for folder in ("raw", "wiki", "templates", "logs", "tools", "projects"):
+            os.makedirs(os.path.join(root, folder), exist_ok=True)
+        for rel, content in workspace_files().items():
+            write_new(os.path.join(root, rel), content)
+        for name in TOOLS:
+            target = os.path.join(root, "tools", name)
+            if os.path.isfile(os.path.join(here, name)) and not os.path.lexists(target):
+                shutil.copy2(os.path.join(here, name), target)
+    except OSError as exc:
+        return ["W7 %s: cannot create the workspace here: %s" % (root, exc.strerror)]
+    return []
 
 
-NAME_OK = re.compile(r"^[A-Za-z0-9가-힣][A-Za-z0-9가-힣._-]*$")
-
-
-def project_files(profile, schema_version=LATEST_VERSION):
-    if profile not in PROFILES:
-        raise SystemExit(f"unsupported delivery profile: {profile}")
-    if profile == "pre-engineering-decision" and schema_version not in {"0.4.1", "0.4.2", "0.5.0", "0.6.0", "0.6.1", "0.7.0"}:
-        raise SystemExit(f"{profile} profile requires a v0.4.1+ workspace")
-    if profile == "portfolio-competition" and schema_version not in {"0.5.0", "0.6.0", "0.6.1", "0.7.0"}:
-        raise SystemExit("portfolio-competition profile requires a v0.5.0+ workspace")
-    files = dict(PROJ_FILES)
-    if schema_version not in {"0.4.1", "0.4.2", "0.5.0", "0.6.0", "0.6.1", "0.7.0"}:
-        files["03_EVIDENCE.md"] = LEGACY_EVIDENCE
-    if profile == "pre-engineering-decision":
-        files["00_CONTRACT.md"] = PRE_ENGINEERING_CONTRACT
-        files["PROGRESS.md"] = PRE_ENGINEERING_PROGRESS
-    elif profile == "portfolio-competition":
-        files.update(PORTFOLIO_FILES)
-        files["00_CONTRACT.md"] = CONTRACT.replace(
-            "- Delivery mode: startup-reversible", "- Delivery mode: portfolio-competition")
-        files["06_VERIFICATION.md"] = PROJ_FILES["06_VERIFICATION.md"].replace(
-            "- Product: NOT_RUN", "- Product: NOT_RUN\n- Human taste: NOT_RUN\n- Agent operability: NOT_RUN")
-    elif profile == "gated-high-risk":
-        files["00_CONTRACT.md"] = CONTRACT.replace(
-            "- Delivery mode: startup-reversible", "- Delivery mode: gated-high-risk").replace(
-            "- Risk level: low", "- Risk level: high").replace(
-            "- Risk: low-reversible", "- Risk: high-risk")
-        files["PROGRESS.md"] = PROJ_FILES["PROGRESS.md"].replace(
-            "| RELEASE-1 | PENDING | MVP-1 | low-reversible |",
-            "| RELEASE-1 | PENDING | MVP-1 | high-risk |")
-    return files
-
-
-def new_project(root, name, date=None, profile="startup-reversible"):
-    if not NAME_OK.match(name):
-        sys.exit(f"invalid project name (letters, digits, . _ - only; no path separators): {name!r}")
+def new_project(root, name, date=None):
+    """Create projects/DATE_NAME and register it in index.md. Returns (project path, findings)."""
+    problem = version_problem(root)
+    if problem:
+        return None, ["W7 .ldl-version: %s" % problem]
     date = date or datetime.date.today().isoformat()
-    projects = os.path.realpath(os.path.join(root, "projects"))
-    proj = os.path.realpath(os.path.join(projects, f"{date}_{name}"))
-    if os.path.dirname(proj) != projects:
-        sys.exit(f"refusing to write outside projects/: {proj}")
-    if os.path.exists(proj):
-        sys.exit(f"already exists: {proj}")
-    marker_path = os.path.join(root, ".ldl-version")
-    schema_version = "legacy"
-    if os.path.isfile(marker_path):
-        with open(marker_path, encoding="utf-8") as handle:
-            schema_version = handle.read().strip()
-    if schema_version not in {"legacy", "0.3.0", "0.4.0", "0.4.1", "0.4.2", "0.5.0", "0.6.0", "0.6.1", "0.7.0"}:
-        sys.exit(f"unsupported workspace schema: {schema_version or 'empty'}")
-    for directory in ["05_engineering/evidence/deterministic", "05_engineering/evidence/rendered", "05_engineering/evidence/independent", "05_engineering/evidence/release", "05_engineering/evidence/experiments", "05_engineering/evidence/increments", "raw", "logs/sessions"]:
-        os.makedirs(os.path.join(proj, directory), exist_ok=True)
-    for rel, content in project_files(profile, schema_version).items():
-        write(os.path.join(proj, rel), content.replace("{name}", name))
+    try:
+        valid_date = bool(re.fullmatch(r"\d{4}-\d{2}-\d{2}", date)) and datetime.date.fromisoformat(date)
+    except ValueError:
+        valid_date = False
+    if not valid_date:
+        return None, ["W3 date: must be a real date written YYYY-MM-DD, got %r" % date]
+    if not NAME_OK.fullmatch(name):
+        return None, ["W3 name: invalid project name %r (letters, digits, dot, underscore and hyphen only; no "
+                      "path separators)" % name]
+    rel = "projects/%s_%s" % (date, name)
+    project = os.path.join(root, "projects", "%s_%s" % (date, name))
     index = os.path.join(root, "index.md")
-    if not os.path.isfile(index):
-        sys.exit(f"workspace index missing (run init first): {index}")
-    entry = f"- [{name}](projects/{date}_{name}/PROGRESS.md)\n"
-    with open(index, encoding="utf-8") as handle:
-        text = handle.read()
-    marker = "## Projects\n"
-    if marker not in text:
-        sys.exit(f"workspace index has no Projects section: {index}")
-    if entry not in text:
+    if os.path.lexists(project):
+        return None, ["W3 %s: already exists" % rel]
+    if os.path.islink(os.path.join(root, "projects")):
+        return None, ["W3 projects: is a symlink; it must be a real folder"]
+    text, problem = read_text(index)
+    if problem or "## Projects\n" not in text:
+        return None, ["W1 index.md: %s" % (problem or "no '## Projects' section to register the project in")]
+    entry = "- %s (%s): [intent](%s/INTENT.md), [showcase](%s/SHOWCASE.md), [feedback](%s/FEEDBACK.md)\n" % (
+        name, date, rel, rel, rel)
+    try:
+        for folder in ("raw", "product", "work", "evidence"):
+            os.makedirs(os.path.join(project, folder))
+        for file_name, content in (("CLAUDE.md", PROJECT_CLAUDE), ("INTENT.md", INTENT), ("SHOWCASE.md", SHOWCASE),
+                                   ("FEEDBACK.md", FEEDBACK)):
+            write_new(os.path.join(project, file_name), content.replace("{name}", name))
         with open(index, "w", encoding="utf-8") as handle:
-            handle.write(text.replace(marker, marker + entry, 1))
-    print(proj)
-    return proj
+            handle.write(text.replace("## Projects\n", "## Projects\n" + entry, 1))
+    except OSError as exc:
+        return None, ["W3 %s: cannot create the project: %s" % (rel, exc.strerror)]
+    return project, []
 
 
 def main():
-    parser = argparse.ArgumentParser()
-    sub = parser.add_subparsers(dest="cmd", required=True)
-    p_init = sub.add_parser("init")
-    p_init.add_argument("path", nargs="?", default="llm-delivery-loop")
-    p_init.add_argument("--migrate-v03", action="store_true")
-    p_init.add_argument("--migrate-v04", action="store_true")
-    p_init.add_argument("--migrate-v041", action="store_true")
-    p_init.add_argument("--migrate-v042", action="store_true")
-    p_init.add_argument("--migrate-v050", action="store_true")
-    p_init.add_argument("--migrate-v060", action="store_true")
-    p_init.add_argument("--migrate-v061", action="store_true")
-    p_init.add_argument("--migrate-v070", action="store_true")
-    p_new = sub.add_parser("new")
-    p_new.add_argument("name")
-    p_new.add_argument("--date")
-    p_new.add_argument("--root", default=".")
-    p_new.add_argument("--profile", choices=sorted(PROFILES), default="startup-reversible")
+    parser = argparse.ArgumentParser(description="LDL v1.0 scaffolder. No migration from v0.x: " + LEGACY)
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("init", help="create a workspace").add_argument("workspace")
+    sub = commands.add_parser("new", help="create a project skeleton")
+    sub.add_argument("name")
+    sub.add_argument("--root", required=True, help="the workspace folder")
+    sub.add_argument("--date", help="YYYY-MM-DD, default today")
     args = parser.parse_args()
-    if args.cmd == "init":
-        init(args.path, args.migrate_v03, args.migrate_v04, args.migrate_v041, args.migrate_v042, args.migrate_v050, args.migrate_v060, args.migrate_v061, args.migrate_v070)
+    if args.command == "init":
+        created, findings = args.workspace, init(args.workspace)
     else:
-        new_project(args.root, args.name, args.date, args.profile)
+        created, findings = new_project(args.root, args.name, args.date)
+    if findings:
+        print("SCAFFOLD FAIL - %d finding(s)" % len(findings))
+        print("\n".join(findings))
+        return 1
+    print(created)
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    guarded(main)

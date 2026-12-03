@@ -66,3 +66,36 @@ Existing suites were green while adversarial probes still executed unsafe outcom
 12. **CI run 34282452224 (Ubuntu, Python 3.11), release blocker** — `tools/invoke.py` installed its SIGTERM/SIGINT handlers only after `reserve_and_start`, `reserve_outputs` and `record_job_binding`, so a signal arriving once the STARTED row was already on disk was taken by the default handler: the wrapper died with a STARTED row and no terminal row (ledger 1/0/0 instead of 1/0/1), and a SIGINT could unwind out of `reserve_and_start` before it returned the id nobody then held. Python 3.9 won that race often enough to stay green. **Rule R-TERMINAL-ROW**: the interrupt guard is installed before the ledger write, not before the child wait, and it stays deferred - recording the signal instead of raising - for as long as there is no child to kill, so a signal can never unwind a reservation or strand a claimed output; the recorded signal is acted on at the first point where the ABORTED row can still be written, and a second signal during teardown is recorded, never raised. **Rule R-DETERMINISTIC-RACE**: a regression for a race delivers the signal at a fixed point (`tests/test_v070_review2.py`, `InterruptDuringSetupRegressionTests`), it does not poll for the window and hope; a test that passes by timing is evidence about the runner, not about the harness.
 
     **Independent review of that fix — one path was still open.** The pending SIGTERM recorded while `Popen` had not returned was acted on by an explicit `raise _Interrupted()` after `guard.arm()`, so the guard was still armed when the abort handler called `_terminate`: a SIGINT delivered during teardown raised out of the handler, leaving the ledger at 1/0/0 with the output claim still held - the exact outcome R-TERMINAL-ROW forbids. The lesson is that the rule has to be a property of every abort entry path, not of one of them. `defer()` and `raise_pending()` are now the only ways in: the trap, the pending-signal raise and the `KeyboardInterrupt` catch all re-enter deferred mode before any cleanup runs, so teardown is unconditionally raise-free. A guarantee stated once in a comment and implemented in one branch is not a guarantee; the deterministic repeat-signal probe (`test_a_second_signal_during_teardown_cannot_lose_the_terminal_row`) is what makes it one.
+
+## v1.0 candidate: prevention rules from the trial runs and the reviews before release
+
+Two small end-to-end trial runs of the v1.0 candidate, a command-line tool and a single-file web page, each with an AI
+stand-in in the human seat, produced 38 recorded problems with the specification. Most rules below were kept from
+those runs; the last four came from two reviews before release, and each rule names its origin. Acceptance by a real
+person is still NOT_RUN.
+
+- **R-SEPARATE-CHECKER** - a green maker suite is not a verdict: a checker separated from the maker found defects after
+  the maker's own suite was green. Origin: trial run 1, command-line tool, and trial run 2, web page.
+- **R-BROKEN-COPY** - a verifier's verdicts are trusted only after it said FAIL on a deliberately broken copy handed to it
+  under a neutral name; one that passes the broken copy is replaced. Origin: trial run 1, command-line tool, and
+  trial run 2, web page.
+- **R-OUT-OF-SCENE** - a defect found outside the scenes that reproduces a failure scene is a FAIL on that scene and goes
+  back to the maker; it is not a footnote in the showcase. Origin: rule written after trial run 1, command-line tool; first applied in
+  trial run 2, web page, where it turned a scene that passed its script into a FAIL.
+- **R-ASSUMED-SHOWN** - whatever the facilitator closes as an assumption is shown to the human separately at confirmation,
+  and preview values include at least one that does not divide evenly. Origin: trial run 2, web page.
+- **R-DRY-RUN** - before confirmation, run the declared verification method once with the tools that are actually
+  available; a Check that cannot be performed is fixed or handed to the human then. Origin: trial run 2, web page.
+- **R-PLAIN-SHOWCASE** - the showcase is for a non-developer: steps to follow come first, and internal ids and evidence
+  paths appear only in Records. Origin: trial run 1, command-line tool; corrected again in trial run 2, web page.
+- **R-FIVE-DECISIONS** - surface at most five maker decisions, chosen by one question: would an ordinary user have chosen
+  differently? The rest stay in the decision record, counted. Origin: trial run 1, command-line tool.
+- **R-STAND-IN-STATE** - a stand-in's acceptance is recorded as its own state and can never be recorded as human
+  acceptance. Origin: design review of the stand-in mode before release.
+- **R-TIGHTEN-ONLY** - a stand-in may tighten the brief but never loosen it; removing or weakening a scene, a failure scene
+  or an invisible condition needs the human's own words. Origin: design review of the stand-in mode before release.
+- **R-BASELINE-AT-WRITE** - a record a tool wrote enters the tamper baseline at the moment it is written; otherwise deleting
+  a later record silently restores an earlier state. Origin: independent adversarial review of the reference tools before release.
+- **R-RAW-BYTES** - when one role may change a governing document only in limited ways, compare raw bytes with the previous
+  version and allow a short list of differences. Comparing parsed fields is not enough, because text the parser ignores is
+  still read by people and agents. Origin: independent adversarial review of the reference tools before release.
