@@ -4,22 +4,20 @@
 
 | Question | Answer | Where it is decided |
 |---|---|---|
-| What is the public stable release? | **v0.7.0** | the published tag `v0.7.0` in the GitHub repository |
+| What is the public stable release? | **v1.0.0** | the published tag `v1.0.0` in the GitHub repository |
 | Which commit is that? | the commit the published tag points to | read it from the tag and its GitHub Release, never from a copy pasted into a document |
-| What is in this working tree? | the **v1.0.0 candidate**, not a release | `tools/workflow.py` `VERSION`, which `scaffold.py init` writes to `.ldl-version` in a new workspace (1.0.0) |
-| Which one may be cited as shipped? | v0.7.0 only, until the tag `v1.0.0` exists | this document |
-| How does v1.0.0 become released? | the owner decides, creates the tag `v1.0.0`, and makes a separate metadata commit that updates this table and the README version note | the owner; never a side effect of a merge or a green suite |
+| What is in this working tree? | **v1.0.0**, the same version as the published tag | `tools/workflow.py` `VERSION`, which `scaffold.py init` writes to `.ldl-version` in a new workspace (1.0.0) |
+| Which one may be cited as shipped? | v1.0.0 | this document |
+| How did v1.0.0 become released? | by the owner's explicit decision on 2026-12-04, with the tag `v1.0.0` and a separate metadata commit that updated this table and the README version note | the owner; never a side effect of a merge or a green suite |
 
-`VERSION` is the scaffold's answer to "what do I create today". On this branch
-it is ahead of the published tag, so two versions exist side by side and must
-not be confused: a claim about what LDL does in a published release refers to
-v0.7.0, and a claim about v1.0 says "candidate". The v1.0 tools refuse a v0.x
-workspace and offer no migration; v0.x workspaces stay on the toolset at the
-tag `v0.7.0`.
+`VERSION` is the scaffold's answer to "what do I create today". For v1.0.0 it
+agrees with the published tag, so a claim about what LDL does in a published
+release refers to v1.0.0. The v1.0 tools refuse a v0.x workspace and offer no
+migration; v0.x workspaces stay on the toolset at the tag `v0.7.0`.
 
 The tag is the authority, and a reader who wants the exact commit resolves the
 tag rather than trusting a transcribed hash. Every earlier release stays as a
-tag. The README of the v1.0 candidate no longer carries the per-version
+tag. The README of v1.0 no longer carries the per-version
 sections; read them in the README at the tag `v0.7.0`:
 
 - v0.3.0 Evidence & Safety Model
@@ -33,7 +31,7 @@ sections; read them in the README at the tag `v0.7.0`:
 
 ## Roles
 
-These are the roles of the v1.0 candidate. The v0.7.0 roles (owner, owner proxy
+These are the roles of v1.0. The v0.7.0 roles (owner, owner proxy
 labelled `delegated-agent`, maker, verifier) are in this file at the tag
 `v0.7.0`.
 
@@ -74,19 +72,20 @@ publishes this repository. That seat is not simulated by an agent either.
    baseline *and* recorded human acceptance. Without both, no percentage is
    published. At the tag `v0.7.0` the measurement record keeps
    `claimed_improvement_pct: null` and `tools/execution.py measure-validate`
-   refuses anything else. The v1.0 candidate has no measurement tool and makes
-   no efficacy claim.
+   refuses anything else. v1.0.0 has no measurement tool and makes no efficacy
+   claim.
 5. Historical version notes stay where they are. Superseding a claim means
    adding the new state, not deleting the old record.
-6. v1.0.0 is a candidate. It was exercised in two small trial runs in which an
-   AI stand-in sat in the human seat, so acceptance by a real person is not
-   recorded for it. Whether that is enough under rule 3 is the owner's call.
-   Until the tag `v1.0.0` exists, no document, site page or release note may
-   describe v1.0.0 as shipped.
+6. v1.0.0 was promoted to released by the owner's explicit decision on
+   2026-12-04. The recorded evidence under rule 3 at that moment was two small
+   trial runs in which an AI stand-in sat in the human seat. Acceptance by a
+   real person is NOT_RUN for v1.0.0 and efficacy is unmeasured. This entry
+   records the state at release; it does not claim that the evidence rule 3
+   asks for was complete.
 7. Promotion to released is a separate metadata commit. It changes the version
    table above and the README version note, and nothing else rides along.
 
-## What the v1.0 candidate checks are, and are not
+## What the v1.0 checks are, and are not
 
 - `intent.py confirm` and `delivery.py accept` bind a declared role (`human`
   or `stand-in`) to file hashes and a stored utterance. That is the whole
@@ -120,8 +119,7 @@ publishes this repository. That seat is not simulated by an agent either.
 
 The two sections below describe the toolset as published at the tag `v0.7.0`.
 They are kept as the record of that release. `tools/execution.py`,
-`tools/invoke.py` and `tools/policy.py` are not part of the v1.0 candidate
-tree.
+`tools/invoke.py` and `tools/policy.py` are not part of the v1.0 tree.
 
 ## What the v0.7.0 mechanisms are, and are not
 
