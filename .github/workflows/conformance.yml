@@ -9,7 +9,9 @@ permissions:
 
 jobs:
   conformance:
-    runs-on: ubuntu-latest
+    # Pinned: setup-python has no Python 3.9 build for the newer ubuntu-latest image,
+    # and 3.9 is the oldest version the tools support.
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
