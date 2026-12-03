@@ -4,122 +4,57 @@
 
 | Question | Answer | Where it is decided |
 |---|---|---|
-| What is the public stable release? | **v1.0.0** | the published tag `v1.0.0` in the GitHub repository |
+| What is the public stable release? | **v1.1.0** | the published tag `v1.1.0` in the GitHub repository |
 | Which commit is that? | the commit the published tag points to | read it from the tag and its GitHub Release, never from a copy pasted into a document |
-| What is in this working tree? | **v1.0.0**, the same version as the published tag | `tools/workflow.py` `VERSION`, which `scaffold.py init` writes to `.ldl-version` in a new workspace (1.0.0) |
-| Which one may be cited as shipped? | v1.0.0 | this document |
-| How did v1.0.0 become released? | by the owner's explicit decision on 2026-12-04, with the tag `v1.0.0` and a separate metadata commit that updated this table and the README version note | the owner; never a side effect of a merge or a green suite |
+| What does a release contain? | the method ([README.md](README.md)) and an optional starter kit ([TOOLS.md](TOOLS.md), `tools/`) | this document |
+| Which starter kit schema does it write? | `.ldl-version` 1.0.0, unchanged since v1.0.0 | `tools/workflow.py` `VERSION`, written by `scaffold.py init` |
+| Which one may be cited as shipped? | v1.1.0 | this document |
 
-`VERSION` is the scaffold's answer to "what do I create today". For v1.0.0 it
-agrees with the published tag, so a claim about what LDL does in a published
-release refers to v1.0.0. The v1.0 tools refuse a v0.x workspace and offer no
-migration; v0.x workspaces stay on the toolset at the tag `v0.7.0`.
+The tag is the authority. A reader who wants the exact commit resolves the tag
+rather than trusting a transcribed hash. Every earlier release stays as a tag:
 
-The tag is the authority, and a reader who wants the exact commit resolves the
-tag rather than trusting a transcribed hash. Every earlier release stays as a
-tag. The README of v1.0 no longer carries the per-version
-sections; read them in the README at the tag `v0.7.0`:
+- `v0.1.0` to `v0.7.0`: the contract, four human gates and seven phases. The
+  per-version sections (v0.3.0 Evidence & Safety Model to v0.7.0 Approved
+  execution, reconciliation, status) are in the README at the tag `v0.7.0`.
+- `v1.0.0`: the intent-and-acceptance loop as an enforced rule set with a
+  toolset. Its main text now lives on as [TOOLS.md](TOOLS.md), the optional
+  starter kit.
+- `v1.1.0`: the same loop presented as a method. The rules of v1.0.0 became
+  practices to choose from; the toolset became optional.
 
-- v0.3.0 Evidence & Safety Model
-- v0.4.0 Ship-First MVP Loop
-- v0.4.1 Safe Pre-Engineering Harness
-- v0.4.2 Independent Promotion Boundary
-- v0.5.0 Evaluator-First Portfolio Loop
-- v0.6.0 Enforced Evaluation
-- v0.6.1 Gated Invocation
-- v0.7.0 Approved execution, reconciliation, status
-
-## Roles
-
-These are the roles of v1.0. The v0.7.0 roles (owner, owner proxy
-labelled `delegated-agent`, maker, verifier) are in this file at the tag
-`v0.7.0`.
-
-| Role | Who | May do | May never do |
-|---|---|---|---|
-| Human | the actual person who receives the result | confirm the intent brief, answer stop questions, widen permissions or limits, judge the showcase, accept the result or end the project | be simulated by any agent |
-| Facilitator | an agent, the one place that coordinates | run the planning conversation, write the brief and showcase sections 5 to 7, call the verifier, classify feedback, promote lessons to the wiki | change the brief without the human's words, judge a scene, edit showcase sections 1 to 4 |
-| Maker | the building agent | build inside the confirmed brief and the permission scope, record its decisions, write the run guide | judge a scene, write the showcase, change the brief |
-| Verifier | an agent separated from the maker | perform every scene, give PASS, FAIL or UNVERIFIED, write showcase sections 1 to 4 and Records | change the product, judge from the maker's report |
-| Stand-in | an agent separated from the other three, only where the human set `Acceptance mode: stand-in` | judge the showcase at acceptance; confirm a later brief version that only adds scenes, tightens Expected texts or adds scope inside the limits | everything in the list below |
-
-There are two human seats: confirming the intent brief and accepting the
-result. The facilitator, the maker and the verifier can fill neither. A
-stand-in can sit only in the acceptance seat, only where the human chose that
-mode, and may never:
-
-- confirm version 1 of a brief, or judge where the brief says `Acceptance mode: human`;
-- answer a stop question, widen the permission scope or the limits, or end the project;
-- remove or weaken a scene, a failure scene or an invisible condition, or accept an invisible condition unverified;
-- have its acceptance recorded as human acceptance.
-
-A stand-in's acceptance is its own state, `STAND_IN_DELIVERED`. Human
-acceptance stays `NOT_RUN` until the person judges, and the person's judgement
-always wins. No agent verdict is recorded as `human`.
-
-The owner named in the release policy below is the maintainer who tags and
-publishes this repository. That seat is not simulated by an agent either.
+The starter kit refuses v0.x workspaces and offers no migration; v0.x
+workspaces stay on the toolset at the tag `v0.7.0`.
 
 ## Release policy
 
-1. Tests passing is a *harness* result. It licenses a candidate, not a release.
-2. A feature branch or PR may be published after the deterministic suites and
-   an independent read-only review pass.
-3. Promotion to stable additionally needs recorded evidence that the change was
-   exercised on real work, and the owner's decision. It is never automatic from
-   a green suite.
-4. Efficacy claims (time saved, review burden reduced) need a measured
-   baseline *and* recorded human acceptance. Without both, no percentage is
-   published. At the tag `v0.7.0` the measurement record keeps
-   `claimed_improvement_pct: null` and `tools/execution.py measure-validate`
-   refuses anything else. v1.0.0 has no measurement tool and makes no efficacy
-   claim.
-5. Historical version notes stay where they are. Superseding a claim means
-   adding the new state, not deleting the old record.
-6. v1.0.0 was promoted to released by the owner's explicit decision on
-   2026-12-04. The recorded evidence under rule 3 at that moment was two small
-   trial runs in which an AI stand-in sat in the human seat. Acceptance by a
-   real person is NOT_RUN for v1.0.0 and efficacy is unmeasured. This entry
-   records the state at release; it does not claim that the evidence rule 3
-   asks for was complete.
-7. Promotion to released is a separate metadata commit. It changes the version
-   table above and the README version note, and nothing else rides along.
-
-## What the v1.0 checks are, and are not
-
-- `intent.py confirm` and `delivery.py accept` bind a declared role (`human`
-  or `stand-in`) to file hashes and a stored utterance. That is the whole
-  claim. It is **not human authentication**: the role is a declared string, and
-  an utterance file proves a file exists, not that a person said it.
-- Nothing is an **OS sandbox**. The permission scope in a brief is a
-  declaration; no process is confined, and enforcement belongs to the runtime's
-  permission settings, isolated environments and separate credentials.
-- A brief version confirmed by a stand-in is compared byte for byte with the
-  previous snapshot. Only five differences pass: the version number in the
-  title, new scene blocks, the Expected and Source values of an existing scene,
-  failure scenes appended after the existing ones, and new invisible-condition
-  blocks without `Accepted unverified: yes`. Whether an Expected text was
-  weakened is not machine-checkable, so a human should read every version a
-  stand-in confirmed.
-- The rule for the verifier id (lower case, and spelling neither maker nor
-  facilitator) is a naming rule. It does not prove that the verifier was
-  separate.
-- `delivery.py status` derives a report and writes nothing. Anything missing,
-  unreadable or different from the baseline reports UNKNOWN, which never rolls
-  up to a delivered state. An acceptance judged by a stand-in is never reported
-  as DELIVERED, and a stand-in cannot deliver a scene the verifier did not
-  pass.
-- Records written by `intent.py confirm` and `delivery.py accept` enter the
-  baseline in `logs/.lint-state.json` at the moment they are written, so an
-  edited, deleted or hand-made record is a finding. The baseline lives inside
-  the workspace: it is tamper evidence against an agent working inside a
-  project, not protection against someone who rewrites the whole workspace.
-  `lint.py --rebaseline` accepts whatever is on disk and leaves a dated line in
-  `logs/log.md`.
+1. The method is the document. README.md is its reference text; the author
+   keeps a Korean edition with the same content. A change to the method is a
+   change to README.md. The tools and tests belong to the optional starter
+   kit only.
+2. Tests passing is a result about the starter kit. It says the scripts do
+   what they claim, not that the method works.
+3. A change to the method text is merged after an independent read-only
+   review. A change to the starter kit additionally needs its suites to pass.
+4. A release is the owner's explicit decision. It is never automatic from a
+   merge or a green suite. The version note in README.md and the table above
+   are updated in the released change, and the tag is made on that commit.
+5. No efficacy claim (time saved, quality gained) is published without a
+   measured baseline and recorded use by real people. None has been published.
+6. History stays. Superseded versions remain at their tags, and a note that is
+   no longer current is superseded by adding the new state, not by deleting
+   the old record.
+7. Each release states its evidence plainly:
+   - v1.0.0 (2026-12-04, owner decision): two small trial runs in which an AI
+     stood in for the person who judges; use by real people not recorded;
+     efficacy unmeasured.
+   - v1.1.0 (2026-12-04, owner decision): a change of presentation from rule
+     set to method. The loop is unchanged, and so are the starter kit's code
+     and tests; its documentation moved to TOOLS.md. The same evidence as
+     v1.0.0.
 
 The two sections below describe the toolset as published at the tag `v0.7.0`.
 They are kept as the record of that release. `tools/execution.py`,
-`tools/invoke.py` and `tools/policy.py` are not part of the v1.0 tree.
+`tools/invoke.py` and `tools/policy.py` are not part of the v1.x tree.
 
 ## What the v0.7.0 mechanisms are, and are not
 

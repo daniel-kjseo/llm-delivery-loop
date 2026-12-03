@@ -3,7 +3,7 @@
 # README.md becomes the site index automatically (jekyll-readme-index is on by default).
 
 title: "LDL — LLM Delivery Loop"
-description: "A delivery method for AI agents: you say what you want, the agents build and verify it, and you judge the result by using it."
+description: "A method for building things with AI: you decide what you want and judge what you get; the AI builds in between; every project makes the next one easier."
 url: "https://daniel-kjseo.github.io"
 baseurl: "/llm-delivery-loop"
 lang: en

@@ -99,3 +99,12 @@ person is still NOT_RUN.
 - **R-RAW-BYTES** - when one role may change a governing document only in limited ways, compare raw bytes with the previous
   version and allow a short list of differences. Comparing parsed fields is not enough, because text the parser ignores is
   still read by people and agents. Origin: independent adversarial review of the reference tools before release.
+
+## v1.1: from rule set to method
+
+- **R-METHOD-NOT-RULEBOOK** - projects differ, so the method states a loop, roles, artifacts and practices to choose
+  from, and leaves enforcement to the project. A rule that only fits one kind of project belongs in an optional kit or
+  in that project's own instruction file, not in the method. Origin: owner review of v1.0.0 after release, which found
+  the published text read as a rulebook (who may accept, which states count) rather than as a way of working.
+- **R-STAND-IN-STATE** and **R-TIGHTEN-ONLY** above now describe the optional starter kit, not the method. The method
+  lets each project decide who judges and asks only that it is written down.
